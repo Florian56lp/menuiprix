@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#c62828">
+<title>Menuiprix — Gestion de stock</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#182433;background:#f3f6f9}
+*{box-sizing:border-box}body{margin:0}header{background:#17324d;color:white;padding:22px 18px 18px}
+header h1{font-size:22px;margin:0 0 5px}header p{margin:0;color:#d5e2ed;font-size:13px}
+main{max-width:900px;margin:auto;padding:16px}.tabs{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+button,.tab{border:0;border-radius:10px;padding:11px 14px;font-weight:650;background:#e2eaf1;color:#17324d;cursor:pointer}
+.tab.active,button.primary{background:#1769aa;color:white}.panel{background:white;border:1px solid #e1e8ee;border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px #17324d0a}
+h2{font-size:17px;margin:0 0 12px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+label{display:block;font-size:12px;font-weight:700;color:#526273;margin-bottom:5px}
+input,select{width:100%;padding:11px;border:1px solid #cbd6df;border-radius:9px;font:inherit;background:white;color:#182433}
+.full{grid-column:1/-1}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.search{margin-bottom:10px}.item{border-top:1px solid #e8edf1;padding:12px 0;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.item:first-child{border-top:0}.item strong{display:block}.muted{font-size:12px;color:#687888;margin-top:3px}
+.qty{font-weight:800;font-size:18px;text-align:right;white-space:nowrap}.low{color:#b54708}.ok{color:#18794e}
+.pill{display:inline-block;background:#edf3f8;border-radius:20px;padding:3px 8px;font-size:11px;margin:4px 4px 0 0}
+.empty{color:#687888;text-align:center;padding:22px 8px}.hidden{display:none}
+small.note{display:block;color:#687888;line-height:1.45;margin-top:9px}
+@media(max-width:520px){main{padding:12px}.grid{grid-template-columns:1fr}.full{grid-column:auto}.item{align-items:flex-start}.qty{font-size:16px}}
+
+/* Identité visuelle inspirée du site Menui’prix : rouge, noir, blanc et nuancier multicolore. */
+:root{color:#222;background:#f5f5f5}
+header{position:relative;background:#fff;color:#202020;padding:20px 18px 22px;border-bottom:1px solid #e5e5e5}
+header h1{color:#c62828;font-weight:800;letter-spacing:-.3px}
+header p{color:#555}
+header:after{content:"";display:block;position:absolute;left:0;right:0;bottom:0;height:5px;background:linear-gradient(90deg,#f5a623 0 12.5%,#64a844 12.5% 25%,#d62828 25% 37.5%,#783f9b 37.5% 50%,#b5cf35 50% 62.5%,#21a6b8 62.5% 75%,#df5a9b 75% 87.5%,#444 87.5% 100%)}
+button,.tab{background:#eeeeee;color:#252525;border:1px solid #dedede}
+.tab.active,button.primary{background:#c62828;color:#fff;border-color:#c62828}
+.panel{border-color:#e4e4e4;box-shadow:0 2px 8px #0000000a}
+label{color:#444}
+input:focus,select:focus{outline:2px solid #c6282840;border-color:#c62828}
+.pill{background:#f3f3f3}
+.pill.low{background:#fff0ed;color:#b42318}
+.pill.ok{background:#edf7ef;color:#18794e}
+</style>
+<script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js" defer></script>
+</head>
+<body>
+<header><h1>Menuiprix · Stock aluminium</h1><p>Prototype de suivi des montants, traverses et lames</p></header>
+<main>
+ <div class="tabs">
+  <button class="tab active" data-tab="stock">Stock</button>
+  <button class="tab" data-tab="add">Ajouter une référence</button>
+  <button class="tab" data-tab="move">Entrée / sortie</button>
+  <button class="tab" data-tab="scraps">Gestion des chutes</button>
+  <button class="tab" data-tab="losses">Pertes / pièces abîmées</button>
+  <button class="tab" data-tab="history">Historique</button>
+ </div>
+ <section id="stock" class="view">
+  <div class="panel">
+   <h2>État du stock</h2>
+   <input id="search" class="search" placeholder="Rechercher : 7016, montant, lame 160…" oninput="renderStock()">
+   <div class="actions" style="margin:0 0 12px"><button class="primary" type="button" onclick="openScanner()">▦ Scanner un code-barres</button></div>
+   <div id="stockList"></div>
+  </div>
+ </section>
+ <section id="add" class="view hidden">
+  <div class="panel"><h2>Créer une référence</h2>
+   <form id="itemForm">
+    <div class="grid">
+     <div><label>Famille / nom</label><select id="kind" required><option>Montant</option><option>Traverse</option><option>Lame</option><option>Longeron</option><option>Autre</option></select></div>
+     <div><label>Code couleur (ex. RAL 7016)</label><input id="color" placeholder="7016" required></div>
+     <div><label>Type / dimension (ex. lame 160)</label><input id="variant" placeholder="160, 80, série…"></div>
+     <div><label>Longueur (mm)</label><input id="length" type="number" min="1" value="6000"></div>
+     <div><label>Quantité initiale (barres / pièces)</label><input id="quantity" type="number" min="0" value="0" required></div>
+     <div><label>Seuil de réapprovisionnement</label><input id="threshold" type="number" min="0" value="5" required></div>
+     <div class="full"><label>Référence interne (facultatif)</label><input id="sku" placeholder="Code article Menuiprix"></div>
+     <div class="full"><label>Code-barres du fardeau (facultatif)</label><input id="barcode" inputmode="numeric" placeholder="Scannez ou saisissez les chiffres du code-barres"></div>
+    </div>
+    <div class="actions"><button class="primary" type="submit">Enregistrer la référence</button></div>
+   </form>
+   <small class="note">Le seuil déclenche une alerte lorsque le stock atteint ou passe sous la quantité indiquée.</small>
+  </div>
+ </section>
+ <section id="move" class="view hidden">
+  <div class="panel"><h2>Enregistrer un mouvement</h2>
+   <form id="moveForm"><div class="grid">
+    <div class="full"><label>Référence</label><select id="moveItem" required></select></div>
+    <div><label>Opération</label><select id="operation"><option value="in">Entrée de stock (+)</option><option value="out">Sortie de stock (−)</option></select></div>
+    <div><label>Quantité (barres / pièces)</label><input id="moveQty" type="number" min="1" value="1" required></div>
+    <div class="full"><label>Motif / commentaire (facultatif)</label><input id="reason" placeholder="Réception fournisseur, chantier…"></div>
+   </div><div class="actions"><button class="primary" type="submit">Valider le mouvement</button></div></form>
+   <small class="note">Une sortie supérieure au stock disponible est bloquée pour éviter un stock négatif.</small>
+  </div>
+ </section>
+ <section id="scraps" class="view hidden">
+  <div class="panel"><h2>Enregistrer une chute</h2>
+   <p class="muted">Après la coupe d'une barre, indique la longueur restante. La barre entière est retirée du stock et la chute est ajoutée séparément.</p>
+   <form id="scrapForm"><div class="grid">
+    <div class="full"><label>Référence du profilé</label><select id="scrapItem" required></select></div>
+    <div><label>Nombre de barres utilisées</label><input id="scrapBars" type="number" min="1" value="1" required></div>
+    <div><label>Longueur restante par barre (mm)</label><input id="scrapLength" type="number" min="1" required placeholder="Ex. 500"></div>
+    <div class="full"><label>Emplacement / commentaire (facultatif)</label><input id="scrapNote" placeholder="Étagère, casier, chantier…"></div>
+   </div><div class="actions"><button class="primary" type="submit">Enregistrer la chute</button></div></form>
+   <small class="note">La longueur doit être inférieure à celle de la barre. Chaque chute conserve sa référence et sa couleur RAL.</small>
+  </div><div class="panel"><h2>Chutes disponibles</h2><div id="scrapList"></div></div>
+ </section>
+ <section id="losses" class="view hidden">
+  <div class="panel"><h2>Déclarer une perte / pièce abîmée</h2>
+   <p class="muted">Enregistre les pièces non conformes et prélève du stock les pièces nécessaires à leur remplacement.</p>
+   <form id="lossForm"><div class="grid">
+    <div class="full"><label>Référence à remplacer</label><select id="lossItem" required></select></div>
+    <div><label>Nombre de pièces abîmées</label><input id="lossQty" type="number" min="1" value="1" required></div>
+    <div><label>Motif</label><select id="lossReason"><option>Rayure</option><option>Choc</option><option>Défaut peinture</option><option>Erreur de coupe</option><option>Autre défaut</option></select></div>
+    <div class="full"><label>Fabrication / commentaire (facultatif)</label><input id="lossNote" placeholder="Portail, dossier de fabrication…"></div>
+   </div><div class="actions"><button class="primary" type="submit">Enregistrer la perte et le remplacement</button></div></form>
+   <small class="note">Le stock est diminué du nombre de pièces de remplacement. L'opération est bloquée si le stock est insuffisant.</small>
+  </div><div class="panel"><h2>Dernières pertes déclarées</h2><div id="lossList"></div></div>
+ </section>
+ <section id="scanner" class="view hidden">
+  <div class="panel">
+   <h2>Scanner un code-barres</h2>
+   <p class="muted">Scanner rapide pour étiquettes 1D : EAN-13, EAN-8, UPC, Code 128, Code 39, ITF et Codabar. Mise au point continue et arrêt dès la première lecture.</p>
+   <video id="scannerVideo" playsinline muted style="width:100%;max-height:320px;background:#111;border-radius:12px;object-fit:cover"></video>
+   <div id="scanStatus" class="muted" style="margin:10px 0">Prêt à démarrer.</div>
+   <div class="grid">
+    <div class="full"><label>Saisir le code manuellement si besoin</label><input id="manualBarcode" inputmode="numeric" placeholder="Numéro sous les barres"></div>
+   </div>
+   <div class="actions"><button class="primary" type="button" onclick="lookupBarcode()">Rechercher ce code</button><button type="button" onclick="closeScanner()">Fermer le scanner</button></div>
+   <div id="scanResult"></div>
+   <small class="note">Le code-barres sert de clé de recherche. Lors du premier scan d’un nouveau code, il faudra l’associer à la bonne référence dans le catalogue.</small>
+  </div>
+ </section>
+ <section id="history" class="view hidden"><div class="panel"><h2>Derniers mouvements</h2><div id="historyList"></div></div></section>
+ <p class="muted">Données enregistrées sur cet appareil uniquement pour cette première maquette.</p>
+</main>
+<script>
+const KEY='menuiprix_stock_v1';
+let db=JSON.parse(localStorage.getItem(KEY)||'{"items":[],"moves":[]}');
+db.scraps=db.scraps||[]; db.losses=db.losses||[];
+const $=id=>document.getElementById(id);
+let scannerStream=null, scanTimer=null, detector=null, lastScanned='', lastScanAt=0, zxingReader=null, zxingControls=null;
+function save(){localStorage.setItem(KEY,JSON.stringify(db));renderAll()}
+function label(i){return `${i.kind} ${i.variant||''} · ${i.color}${i.length?' · '+i.length+' mm':''}`.replace(/\s+/g,' ').trim()}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderStock(){
+ const q=$('search').value.toLowerCase();
+ const list=db.items.filter(i=>(label(i)+' '+i.sku+' '+(i.barcode||'')).toLowerCase().includes(q));
+ $('stockList').innerHTML=list.length?list.map(i=>`<div class="item"><div><strong>${esc(label(i))}</strong><div class="muted">${i.sku?'Réf. '+esc(i.sku)+' · ':''}${i.barcode?'Code-barres '+esc(i.barcode)+' · ':''}Alerte à ${i.threshold}</div>${i.quantity<=i.threshold?'<span class="pill low">À recommander</span>':'<span class="pill ok">Stock suffisant</span>'}</div><div class="qty ${i.quantity<=i.threshold?'low':''}">${i.quantity}<div class="muted">pièces</div></div></div>`).join(''):'<div class="empty">Aucune référence. Ajoutez votre premier article.</div>';
+}
+function renderSelect(){
+ const opts=db.items.length?db.items.map(i=>`<option value="${i.id}">${esc(label(i))} — stock : ${i.quantity}</option>`).join(''):'<option value="">Créez d’abord une référence</option>';
+ $('moveItem').innerHTML=opts; $('scrapItem').innerHTML=opts; $('lossItem').innerHTML=opts;
+ $('moveForm').querySelector('button').disabled=!db.items.length;
+ $('scrapForm').querySelector('button').disabled=!db.items.length;
+ $('lossForm').querySelector('button').disabled=!db.items.length;
+}
+function renderHistory(){
+ $('historyList').innerHTML=db.moves.length?[...db.moves].reverse().slice(0,50).map(m=>`<div class="item"><div><strong>${m.type==='in'?'Entrée':'Sortie'} · ${esc(m.name)}</strong><div class="muted">${new Date(m.date).toLocaleString('fr-FR')} ${m.reason?'· '+esc(m.reason):''}</div></div><div class="qty ${m.type==='in'?'ok':'low'}">${m.type==='in'?'+':'−'}${m.qty}</div></div>`).join(''):'<div class="empty">Aucun mouvement enregistré.</div>';
+}
+function renderScraps(){
+ const rows=db.scraps.filter(x=>x.remaining>0);
+ $('scrapList').innerHTML=rows.length?rows.map(x=>{const i=db.items.find(z=>z.id===x.itemId);return `<div class="item"><div><strong>${esc(i?label(i):x.name)}</strong><div class="muted">${x.length} mm · ${x.note?esc(x.note):'Sans emplacement indiqué'}</div><span class="pill ok">Chute disponible</span></div><div class="actions"><button onclick="useScrap('${x.id}')">Utiliser</button><button onclick="removeScrap('${x.id}')">Retirer</button></div></div>`}).join(''):'<div class="empty">Aucune chute disponible.</div>';
+}
+function renderLosses(){
+ $('lossList').innerHTML=db.losses.length?[...db.losses].reverse().slice(0,30).map(x=>`<div class="item"><div><strong>${esc(x.name)} · ${x.qty} pièce(s)</strong><div class="muted">${esc(x.reason)} · ${new Date(x.date).toLocaleString('fr-FR')} ${x.note?'· '+esc(x.note):''}</div></div><span class="pill low">Perte</span></div>`).join(''):'<div class="empty">Aucune perte déclarée.</div>';
+}
+function renderAll(){renderStock();renderSelect();renderHistory();renderScraps();renderLosses()}
+function showView(id){document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x.dataset.tab===id));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('hidden',v.id!==id))}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{closeScanner();showView(b.dataset.tab);if(b.dataset.tab==='move')renderSelect()});
+$('itemForm').onsubmit=e=>{
+ e.preventDefault();
+ const barcode=$('barcode').value.trim();
+ if(barcode&&db.items.some(x=>x.barcode===barcode)){alert('Ce code-barres est déjà associé à une référence.');return}
+ const i={id:crypto.randomUUID(),kind:$('kind').value,color:$('color').value.trim(),variant:$('variant').value.trim(),length:Number($('length').value)||null,quantity:Number($('quantity').value),threshold:Number($('threshold').value),sku:$('sku').value.trim(),barcode};
+ db.items.push(i);
+ if(i.quantity)db.moves.push({type:'in',qty:i.quantity,name:label(i),reason:'Stock initial',date:new Date().toISOString()});
+ e.target.reset();$('length').value=6000;$('threshold').value=5;save();showView('stock')
+};
+
+$('scrapForm').onsubmit=e=>{
+ e.preventDefault();const i=db.items.find(x=>x.id===$('scrapItem').value),bars=Number($('scrapBars').value),length=Number($('scrapLength').value),note=$('scrapNote').value.trim();
+ if(!i||bars<1||length<1)return;
+ if(length>=Number(i.length||6000)){alert('La chute doit être plus courte que la barre ('+(i.length||6000)+' mm).');return}
+ if(i.quantity<bars){alert('Stock insuffisant : '+i.quantity+' barre(s) disponible(s).');return}
+ i.quantity-=bars;for(let n=0;n<bars;n++)db.scraps.push({id:crypto.randomUUID(),itemId:i.id,name:label(i),length,note,remaining:1,date:new Date().toISOString()});
+ db.moves.push({type:'out',qty:bars,name:label(i),reason:'Débit matière — création de '+bars+' chute(s) de '+length+' mm',date:new Date().toISOString()});
+ $('scrapBars').value=1;$('scrapLength').value='';$('scrapNote').value='';save();alert('Chute(s) enregistrée(s) et barre(s) déduite(s) du stock.');
+};
+function useScrap(id){const x=db.scraps.find(z=>z.id===id&&z.remaining>0);if(!x)return;if(!confirm('Confirmer l’utilisation de cette chute de '+x.length+' mm ?'))return;x.remaining=0;save();}
+function removeScrap(id){const x=db.scraps.find(z=>z.id===id&&z.remaining>0);if(!x)return;if(!confirm('Retirer cette chute du stock disponible ?'))return;x.remaining=0;save();}
+$('lossForm').onsubmit=e=>{
+ e.preventDefault();const i=db.items.find(x=>x.id===$('lossItem').value),qty=Number($('lossQty').value),reason=$('lossReason').value,note=$('lossNote').value.trim();if(!i||qty<1)return;
+ if(i.quantity<qty){alert('Stock insuffisant pour remplacer '+qty+' pièce(s). Stock disponible : '+i.quantity+'.');return}
+ i.quantity-=qty;db.losses.push({id:crypto.randomUUID(),itemId:i.id,name:label(i),qty,reason,note,date:new Date().toISOString()});
+ db.moves.push({type:'out',qty,name:label(i),reason:'Remplacement après perte — '+reason+(note?' · '+note:''),date:new Date().toISOString()});
+ $('lossQty').value=1;$('lossNote').value='';save();alert('Perte enregistrée et stock de remplacement mis à jour.');
+};
+
+$('moveForm').onsubmit=e=>{
+ e.preventDefault();const i=db.items.find(x=>x.id===$('moveItem').value),qty=Number($('moveQty').value),type=$('operation').value;
+ if(!i||qty<1)return;
+ if(type==='out'&&qty>i.quantity){alert('Stock insuffisant : '+i.quantity+' pièce(s) disponible(s).');return}
+ i.quantity+=type==='in'?qty:-qty;
+ db.moves.push({type,qty,name:label(i),reason:$('reason').value.trim(),date:new Date().toISOString()});
+ $('moveQty').value=1;$('reason').value='';save();alert('Mouvement enregistré.')
+};
+async function openScanner(){
+ closeScanner();
+ showView('scanner');
+ $('scanResult').innerHTML='';
+ $('manualBarcode').value='';
+ $('scanStatus').textContent='Démarrage du scanner rapide…';
+ if(!navigator.mediaDevices?.getUserMedia){
+  $('scanStatus').textContent='Caméra indisponible. Ouvre Menuiprix en HTTPS et autorise la caméra. La saisie manuelle reste possible.';
+  return;
+ }
+ if(!window.ZXing || !ZXing.BrowserMultiFormatReader){
+  $('scanStatus').textContent='Le lecteur ne s’est pas chargé. Vérifie Internet puis actualise la page.';
+  return;
+ }
+ try{
+  // Les étiquettes de fardeaux utilisent principalement ces formats 1D.
+  // Une liste courte évite de tester inutilement les formats QR/2D à chaque image.
+  const formats=[
+   ZXing.BarcodeFormat.EAN_13, ZXing.BarcodeFormat.EAN_8,
+   ZXing.BarcodeFormat.UPC_A, ZXing.BarcodeFormat.UPC_E,
+   ZXing.BarcodeFormat.CODE_128, ZXing.BarcodeFormat.CODE_39,
+   ZXing.BarcodeFormat.ITF, ZXing.BarcodeFormat.CODABAR
+  ].filter(v=>v!==undefined);
+  const hints=new Map();
+  hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,formats);
+  hints.set(ZXing.DecodeHintType.TRY_HARDER,false);
+  hints.set(ZXing.DecodeHintType.ALSO_INVERTED,true);
+  // 80 ms : cadence de tentative, pas une garantie de lecture en 80 ms.
+  zxingReader=new ZXing.BrowserMultiFormatReader(hints,80);
+  $('scanStatus').textContent='Autorise la caméra. Mise au point automatique en cours…';
+  zxingControls=await zxingReader.decodeFromConstraints({
+   audio:false,
+   video:{
+    facingMode:{ideal:'environment'},
+    width:{ideal:1920},
+    height:{ideal:1080},
+    frameRate:{ideal:30,max:30},
+    focusMode:{ideal:'continuous'}
+   }
+  },$('scannerVideo'),(result,err)=>{
+   if(!result)return;
+   const val=(result.getText()||'').trim();
+   if(!val || $('manualBarcode').value===val)return;
+   $('manualBarcode').value=val;
+   $('scanStatus').textContent='Code détecté : '+val+'. Recherche de la référence…';
+   if(navigator.vibrate)navigator.vibrate(50);
+   // Arrête les décodages concurrents dès la première lecture valide.
+   if(zxingControls){zxingControls.stop();zxingControls=null;}
+   lookupBarcode();
+  });
+  const video=$('scannerVideo');
+  const track=video?.srcObject?.getVideoTracks?.()[0];
+  if(track){
+   try{
+    const caps=track.getCapabilities?.()||{};
+    const advanced={};
+    if(caps.focusMode?.includes('continuous'))advanced.focusMode='continuous';
+    if(caps.zoom){
+     const target=Math.min(caps.zoom.max,Math.max(caps.zoom.min,1.5));
+     advanced.zoom=target;
+    }
+    if(Object.keys(advanced).length)await track.applyConstraints({advanced:[advanced]});
+   }catch(e){/* Les réglages avancés ne sont pas proposés par tous les iPhone. */}
+   const settings=track.getSettings?.()||{};
+   $('scanStatus').textContent='Scanner actif ('+(settings.width||'?')+' × '+(settings.height||'?')+'). Centre les barres dans l’image.';
+  }else{
+   $('scanStatus').textContent='Caméra active : centre le code-barres dans l’image.';
+  }
+ }catch(err){
+  $('scanStatus').textContent='Impossible de démarrer le scan : '+(err.message||err)+'. Ferme les autres applications utilisant la caméra, puis réessaie. La saisie manuelle reste disponible.';
+ }
+}
+function closeScanner(){
+ if(scanTimer){clearInterval(scanTimer);scanTimer=null}
+ if(zxingControls){try{zxingControls.stop()}catch(e){}zxingControls=null}
+ if(zxingReader){try{zxingReader.reset()}catch(e){}zxingReader=null}
+ if(scannerStream){scannerStream.getTracks().forEach(t=>t.stop());scannerStream=null}
+ if($('scannerVideo')){$('scannerVideo').pause();$('scannerVideo').srcObject=null}
+ detector=null;lastScanned='';lastScanAt=0;
+}
+function lookupBarcode(){
+ const code=$('manualBarcode').value.trim();if(!code){$('scanStatus').textContent='Saisis ou scanne un code-barres.';return}
+ const i=db.items.find(x=>x.barcode===code);
+ if(i){
+  $('scanStatus').textContent='Code reconnu : '+label(i);
+  $('scanResult').innerHTML=`<div class="scanmatch"><strong>${esc(label(i))}</strong><p>Stock actuel : <b>${i.quantity}</b> · Seuil : ${i.threshold}</p><div class="actions"><button class="primary" onclick="quickMove('${i.id}','in')">Ajouter 1</button><button onclick="quickMove('${i.id}','out')">Retirer 1</button><button onclick="closeScanner();showView('stock')">Voir le stock</button></div></div>`;
+ }else{
+  $('scanStatus').textContent='Code non encore associé à une référence.';
+  $('scanResult').innerHTML=`<div class="scanmatch"><strong>Nouveau code : ${esc(code)}</strong><p>Crée la référence correspondante et enregistre ce code-barres dans sa fiche.</p><button class="primary" onclick="prepareNewItem('${encodeURIComponent(code)}')">Associer à une nouvelle référence</button></div>`;
+ }
+}
+function quickMove(id,type){
+ const i=db.items.find(x=>x.id===id);if(!i)return;
+ if(type==='out'&&i.quantity<1){alert('Stock déjà à zéro.');return}
+ i.quantity+=type==='in'?1:-1;
+ db.moves.push({type,qty:1,name:label(i),reason:'Scan code-barres',date:new Date().toISOString()});
+ save();$('manualBarcode').value=i.barcode||'';lookupBarcode();
+}
+function prepareNewItem(encoded){
+ const code=decodeURIComponent(encoded);closeScanner();showView('add');$('barcode').value=code;$('color').focus();
+}
+renderAll();
+</script>
+</body></html>
